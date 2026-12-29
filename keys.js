@@ -95,6 +95,84 @@ const slots = [
   "13:40–14:15",
   "14:30–16:00",
 ];
+const extras = [
+  [
+    t("Musik", "Music"),
+    "ff8de1",
+    "M8 17V6L20 3V15M8 17a3 3 0 1 1-3-3h3m12 1a3 3 0 1 1-3-3h3",
+  ],
+  [t("Post", "Mail"), "63caff", "M2 5H22V19H2zM2 6l10 8L22 6"],
+  [
+    t("WLAN", "Wi-Fi"),
+    "77ebcb",
+    "M2 8q10-9 20 0M5 12q7-7 14 0m-11 4q4-4 8 0m-4 3v1",
+  ],
+  [t("Ordner", "Files"), "ffba60", "M2 5h8l2 3h10v12H2zM2 11h20"],
+  [
+    t("Timer", "Timer"),
+    "a19aff",
+    "M20 14a8 8 0 1 1-16 0 8 8 0 1 1 16 0M12 6V2M9 2h6m-3 12 4-4",
+  ],
+  [
+    t("Sperren", "Lock"),
+    "f58390",
+    "M5 10h14v11H5zM8 10V6a4 4 0 1 1 8 0v4m-4 5v2",
+  ],
+];
+const firstExtra = paths.length;
+for (const [name, color, path] of extras) {
+  names.push(name);
+  colors.push(color);
+  paths.push(path);
+}
+for (let i = 15; i < 32; i++) {
+  parcels.push([(i + 2) % 6, (7 * i + 4) % 18]);
+  const hour = 14 + Math.floor((i - 15) / 4),
+    minute = ["00", "15", "30", "45"][i % 4];
+  slots.push(hour + ":" + minute + "–" + (hour + 1) + ":" + minute);
+}
+let size = 15,
+  routeIndex = 2;
+const everydayCount = () => ({ 6: 3, 15: 10, 32: 16 })[size];
+const perRow = () => ({ 6: 3, 15: 5, 32: 8 })[size];
+const canMove = () => !reduce.matches && !stopped;
+function wave() {
+  if (!canMove()) return;
+  Array.from(keys.children).forEach((el, i) => {
+    const delay = ((i % perRow()) + Math.floor(i / perRow())) * 32;
+    el.animate(
+      [
+        { opacity: 0.23, transform: "translateY(7px) scale(.86)" },
+        { opacity: 1, transform: "translateY(0) scale(1)" },
+      ],
+      {
+        duration: 380,
+        delay,
+        fill: "backwards",
+        easing: "cubic-bezier(.15,.75,.2,1)",
+      },
+    );
+  });
+}
+function showRoute() {
+  const p = parcel(routeIndex);
+  const journey = $(".journey");
+  $("#distance").textContent = p.status;
+  $("#routeName").textContent = p.name + " · " + p.time;
+  journey.style.setProperty("--tone", "#" + p.color);
+  journey.style.setProperty(
+    "--progress",
+    Math.max(3, 100 - 5 * Math.max(0, p.n)) + "%",
+  );
+  journey.classList.toggle("arrived", p.n < 0);
+}
+document.querySelectorAll(".routeNav button:not(#routePause)").forEach(
+  (button, i) =>
+    (button.onclick = () => {
+      routeIndex = (routeIndex + (i ? 1 : 31)) % 32;
+      showRoute();
+    }),
+);
 const intro = t(
   "Vorschau · Taste für Details drücken",
   "Preview · Press a key for details",
@@ -119,8 +197,9 @@ function parcel(i) {
   return { name, time, n, status, color: n <= 0 ? "54f5c2" : hues[carrier] };
 }
 function render() {
+  showRoute();
   Array.from(keys.children).forEach((key, i) => {
-    const j = full ? i : i - 10;
+    const j = full ? i : i - everydayCount();
     let body,
       label,
       color,
@@ -131,7 +210,8 @@ function render() {
       color = colors[i];
       label = names[i];
       pressed = off;
-      body = icon(i) + "<small>" + label + "</small>";
+      body =
+        icon(i < 10 ? i : firstExtra + i - 10) + "<small>" + label + "</small>";
       key.className = "key" + (off ? " off" : "");
       if (selected === i)
         hint.textContent =
@@ -178,20 +258,50 @@ function render() {
   });
   if (selected < 0) hint.textContent = intro;
 }
-for (let i = 0; i < 15; i++) {
-  const key = document.createElement("button");
-  keys.append(key);
-  key.onclick = () => {
-    if (!full && i < 10) {
-      if (toggles.has(i)) toggles.delete(i);
-      else toggles.add(i);
-      selected = i;
-    } else selected = selected === i ? -1 : i;
-    render();
-    key.classList.add("press");
-    setTimeout(() => key.classList.remove("press"), 145);
-  };
+function layout() {
+  keys.replaceChildren();
+  for (let i = 0; i < size; i++) {
+    const key = document.createElement("button");
+    keys.append(key);
+    key.onclick = () => {
+      if (!full && i < everydayCount()) {
+        if (toggles.has(i)) toggles.delete(i);
+        else toggles.add(i);
+        selected = i;
+      } else {
+        selected = selected === i ? -1 : i;
+        routeIndex = full ? i : i - everydayCount();
+      }
+      render();
+      key.classList.add("press");
+      setTimeout(() => key.classList.remove("press"), 145);
+    };
+  }
+  render();
+  wave();
 }
+document.querySelectorAll(".models button").forEach(
+  (b) =>
+    (b.onclick = () => {
+      if (size === Number(b.dataset.size)) return;
+      size = Number(b.dataset.size);
+      selected = -1;
+      art.dataset.size = size;
+      document
+        .querySelectorAll(".models button")
+        .forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      rig.removeAttribute("style");
+      if (canMove())
+        $(".stage").animate(
+          [
+            { opacity: 0.45, transform: "translateY(8px) scale(.9)" },
+            { opacity: 1, transform: "none" },
+          ],
+          { duration: 480, easing: "cubic-bezier(.2,.8,.2,1)" },
+        );
+      layout();
+    }),
+);
 function select(q, fn) {
   const buttons = document.querySelectorAll(q + " button");
   buttons.forEach(
@@ -206,17 +316,23 @@ select(".profiles", (active) => {
   full = active;
   selected = -1;
   render();
+  wave();
 });
 select(".shells", (white) => art.classList.toggle("white", white));
 function motion() {
   art.classList.toggle("paused", stopped);
+  document.body.classList.toggle("still", stopped);
+  if (stopped) art.getAnimations({ subtree: true }).forEach((a) => a.cancel());
   pause.innerHTML = icon(stopped ? 14 : 13);
   pause.title = stopped
     ? t("Vorschau starten", "Play preview")
     : t("Vorschau pausieren", "Pause preview");
   pause.setAttribute("aria-label", pause.title);
+  $("#routePause").innerHTML = pause.innerHTML;
+  $("#routePause").setAttribute("aria-label", pause.title);
   rig.removeAttribute("style");
 }
+$("#routePause").onclick = () => pause.click();
 pause.onclick = () => {
   stopped = !stopped;
   motion();
@@ -226,13 +342,13 @@ reduce.onchange = () => {
   motion();
 };
 motion();
-render();
+layout();
 setInterval(() => {
   if (
     !stopped &&
     !document.hidden &&
     !dialog.open &&
-    art.getBoundingClientRect().bottom > 0
+    $(".journey").getBoundingClientRect().bottom > 0
   ) {
     tick = (tick + 1) % 20;
     render();
@@ -262,3 +378,33 @@ dialog.onclick = (e) => {
   if (e.target === dialog) dialog.close();
 };
 dialog.onclose = () => film.pause();
+
+const observer = new IntersectionObserver(
+  (entries) => {
+    for (const entry of entries)
+      if (entry.isIntersecting) {
+        const node = entry.target;
+        if (canMove())
+          node.animate(
+            [
+              { opacity: 0, transform: "translateY(24px)" },
+              { opacity: 1, transform: "translateY(0)" },
+            ],
+            {
+              duration: 560,
+              delay: Number(node.dataset.delay),
+              easing: "ease-out",
+              fill: "backwards",
+            },
+          );
+        observer.unobserve(node);
+      }
+  },
+  { threshold: 0.08 },
+);
+document
+  .querySelectorAll("article,.step,.journey,section h2")
+  .forEach((node, i) => {
+    node.dataset.delay = node.matches("article,.step") ? (i % 3) * 85 : 0;
+    observer.observe(node);
+  });
